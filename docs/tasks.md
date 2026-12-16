@@ -5,16 +5,15 @@ native Python run with a local HPC MCP receipt. A receipt records the job,
 its exit status and the files it returned. You can do this exercise offline
 with Python alone. See the [roadmap](roadmap.md) for the wider plan.
 
-The commands below use files from `main` at `8bd9e00`, which has the
-same source tree as the `v0.1.0-alpha.3` tag. The
-[master test record](../MASTER_TEST_RECORD.md) describes historical pilots.
-The December 2026 working build includes later changes under separate evaluation.
-Report the revision you actually tested. Its results apply to that build.
+For a reproducible baseline, use the [v0.1.0-rc.1 release](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1).
+The [master test record](../MASTER_TEST_RECORD.md) distinguishes the December
+candidate from earlier pilots. Report the revision you actually tested.
 
 ## First task · Compare a local result byte for byte
 
 Use a clean checkout on Linux with Python 3.10 or later. Record the Git
-revision with `git rev-parse HEAD`. From the repository root, review the
+revision with `git rev-parse HEAD` or the SHA-256 of the downloaded
+source ZIP. From the source root, review the
 [program](../cases/portable-python/program.py) and
 [manifest](../cases/portable-python/job.json). Run only trusted code.
 This example counts prime numbers in a set of intervals. It requests one
@@ -61,10 +60,112 @@ by a second method.
 
 | Task | What to check | Evidence to share |
 | --- | --- | --- |
-| [#2 · Portable Python](https://github.com/polisplexity/hpc-mcp/issues/2) | In a Linux environment with the [MCP dependency](../cases/cimat-guanajuato/requirements-mcp.txt) and `jsonschema` installed, run `python3 -m tools.check_portable_job` from the root. The [verifier](../tools/check_portable_job.py) uses local stdio and trial division. | Compare CLI and MCP hashes. Distinguish exit 7, missing output after exit 0, timeout and rejection of a changed input digest. |
+| [#2 · Portable Python](https://github.com/polisplexity/hpc-mcp/issues/2) | In a Linux environment with the [candidate dependencies](../requirements.txt) installed, run `python3 -m tools.check_portable_job` from the root. The [verifier](../tools/check_portable_job.py) uses local stdio and trial division. | Compare CLI and MCP hashes. Distinguish exit 7, missing output after exit 0, timeout and rejection of a changed input digest. |
 | Review a calculation offline | Recalculate the eight [order rows](../cases/ssh-r-environment/orders.csv) by multiplying units by unit price in cents and grouping by region. | Compare your subtotals and total with the [R pilot](../cases/ssh-r-environment/README.md). Label this an independent arithmetic check. |
-| [PR #20 · Lost reply](https://github.com/polisplexity/hpc-mcp/pull/20) | Review the proposed Docker recovery trace. Follow one request UUID through the dropped response, retry, container events and download. | Identify the evidence for one start and a matching file digest, or pinpoint the missing record. Cite the PR revision. This feature is outside alpha.3. |
+| [PR #20 · Lost reply](https://github.com/polisplexity/hpc-mcp/pull/20) | Review the November Docker recovery trace. Follow one request UUID through the dropped response, retry, container events and download. | Identify the evidence for one start and a matching file digest, or pinpoint the missing record. Cite the revision. This feature is outside alpha.3. |
 | [#3 · Site-managed Slurm](https://github.com/polisplexity/hpc-mcp/issues/3) | Compare the [lab evidence](../cases/portable-python/SLURM.md) with the issue checklist. Only run jobs on an authorized system. | Identify gaps or provide a native and MCP comparison with accounting, interrupted submission, retry, failure and permitted denial checks. Distinguish a Docker lab from a site queue. |
+
+## Check the large file offline
+
+The [storage example](../cases/ssh-r-environment/STORAGE.md) repeats the
+eight synthetic orders 8,192 times. From the repository root, use Python
+to rebuild the expected CSV in memory. This checks the arithmetic, row
+order and byte format. A live download requires a separate SSH test.
+
+```sh
+python3 -I -B - <<'PY'
+import csv, hashlib
+from pathlib import Path
+with Path("cases/ssh-r-environment/orders.csv").open(encoding="ascii", newline="") as f:
+    orders = list(csv.DictReader(f))
+result = bytearray(b"region,units,unit_price_cents,revenue_cents\n")
+total = 0
+for order in orders * 8192:
+    units, price = int(order["units"]), int(order["unit_price_cents"])
+    total += units * price
+    result.extend(f'{order["region"]},{units},{price},{units * price}\n'.encode("ascii"))
+print(len(orders) * 8192, total, len(result), hashlib.sha256(result).hexdigest())
+PY
+```
+
+Expect 65,536 rows, 411,156,480 cents and 1,146,924 bytes. The SHA-256 is
+`1e551cb2446e45841a65fb51a6e7c8788df175cc7ed9422c1e0f4dc5bdb8e4e3`.
+
+## Review a lost reply
+
+Use the [archived November pilot](https://github.com/polisplexity/hpc-mcp/tree/fc39e93e32ccb939704611202b0e34871b8f7eb9/cases/ssh-r-environment/evidence/cimat-recovery-20261124)
+from [PR #20](https://github.com/polisplexity/hpc-mcp/pull/20). This task
+requires no cluster access.
+
+1. In `submit/mcp.jsonl`, find the request ID and the response withheld
+   by the relay. Which part of the system knew the job had started?
+2. In `recover/mcp.jsonl`, check the repeated request against the original
+   manifest, environment and request ID. Compare the native container ID.
+3. In `record.json`, count starts for that request and check the exit code.
+   Compare the downloaded file digest with the offline calculation above.
+
+Report the result as a review of historical evidence. The December
+candidate also checks a saved digest of the complete result after cleanup.
+The earlier trace cannot establish that later behavior.
+
+## Read a development scheduler record
+
+Inspect the [November Docker lab record](../cases/portable-python/evidence/slurm-cimat-docker-20261123.json)
+from a local checkout with Python 3.10 or later. This exercise reads a
+saved file and sends no jobs.
+
+```sh
+python3 -I -B - <<'PY'
+import json
+from pathlib import Path
+data = json.loads(Path("cases/portable-python/evidence/slurm-cimat-docker-20261123.json").read_bytes())
+print(data["environment"], data["preflight"]["version"])
+print("Accepted before disconnect", data["accepted_before_disconnect"]["accounting_allocations"])
+print("No acceptance evidence", data["no_evidence_of_acceptance"]["state"])
+print("Deliberate failure", data["failed"]["native_exit_code"])
+pair = data["concurrent_requests"]
+for name in ("shared_request", "distinct_request"):
+    print(name, pair[name]["native_id"], pair[name]["accounting_allocations"])
+PY
+```
+
+Look for a single allocation after acceptance, an unknown state when
+acceptance was uncertain, and exit status `7:0` for the deliberate failure.
+The shared and distinct requests should have different native IDs and
+one allocation each. Explain why a visible partition in this Docker lab
+does not establish access to an institutional queue.
+
+## Assess site access from documentation
+
+For [issue #3](https://github.com/polisplexity/hpc-mcp/issues/3), compare
+the CIMAT account and Docker entries in the [November test record](../MASTER_TEST_RECORD.md#24-november-2026--earlier-pilots)
+with the [Slurm profile requirements](../cases/portable-python/SLURM.md#configure-an-approved-allocation).
+You can complete this review offline.
+
+| Question | Evidence to look for |
+| --- | --- |
+| Who granted access to the queue? | Site approval covering the account, partition and resource limits. |
+| Can the worker use the staged files? | A private state directory shared at the same path on the login and compute nodes. |
+| Did a retry create a second job? | A saved request ID, a matching scheduler allocation and final accounting recovered by another client. |
+
+For each row, state whether the evidence covers a development lab, a
+site-managed queue or neither. A missing command in one login session
+leaves access unresolved. Report gaps without naming users, hosts,
+partitions or directories. Keep authorization documents private.
+
+## Compare two independent runs
+
+Repeat the first local exercise in two fresh shells on the same revision.
+Keep the two output directories separate. Compare the prepared manifest
+digest, the decoded result, its byte count and SHA-256. New calculations
+should have different job IDs. Report the number of runs, matching fields
+and any unexplained differences.
+
+For a recovery review the question changes. Within one recovery attempt,
+the client must reuse its original request ID. Check the backend events
+and accounting for a single start or allocation. Matching output bytes
+alone cannot tell you how many times a calculation ran. This part needs
+a recoverable profile or a saved trace. Label which one you reviewed.
 
 ## Report a result
 

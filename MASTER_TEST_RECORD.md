@@ -1,6 +1,37 @@
 # HPC MCP master test record
 
-Edition: 2026-11-24.
+## 16 December 2026 · Release candidate v0.1.0-rc.1
+
+[Ten acceptance steps](docs/roadmap.md#acceptance-plan-for-the-candidate)
+· [Machine-readable results](docs/validation/cimat-2026-12-16.json)
+· [Tested source archive](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1)
+
+The two clean Linux installations used the same 141 files and 30 pinned
+wheels. Each final round ran 15 offline checks on both installations,
+including 80 unit tests with no skips, simulations and eight replays.
+The separate live tests used direct MCP clients, synthetic data and one
+CPU per job. Each round started fresh clients and used a new request ID
+for each independent job. Retries kept the original ID.
+
+| Check | Round A | Round B |
+| --- | --- | --- |
+| Python over local and SSH profiles | Four identical 73-byte outputs | Four identical 73-byte outputs |
+| Managed Python | Six DuckDB results, one installation | Six DuckDB results, one installation |
+| R 4.5.2 on Docker | Two 50,190-cent summaries | Two 50,190-cent summaries |
+| Lost reply to a detached R submission | One start, 1,146,924 bytes retrieved | One start, 1,146,924 bytes retrieved |
+| Slurm 26.05.5 in a Docker lab | Five completions, one deliberate failure, one cancellation | Five completions, one deliberate failure, one cancellation |
+| Site-managed Slurm | No jobs submitted | No jobs submitted |
+
+The relay withheld the first successful submission reply while SSH and
+the node stayed available. After container cleanup, the recovered CSV
+matched the independently computed SHA-256
+`1e551cb2446e45841a65fb51a6e7c8788df175cc7ed9422c1e0f4dc5bdb8e4e3`.
+The lab exercise interrupted the MCP server while Slurm stayed up.
+Access to an institutional queue is still [unverified](https://github.com/polisplexity/hpc-mcp/issues/3).
+These runs cover correctness and recovery for the tested profiles.
+They give no estimate of production capacity or resilience to a node outage.
+
+## 24 November 2026 · Earlier pilots
 
 | Scope | Status | Evidence boundary |
 |---|---|---|
@@ -9,6 +40,7 @@ Edition: 2026-11-24.
 | Discover, run and reuse R on CIMAT | Agent verified over SSH and Docker | Hermes found no native Rscript, pulled the pinned Rocker image and reused it in two verified jobs. Each job returned the same eight-row CSV summary and output hash. [Trace and audited Docker exits](cases/ssh-r-environment/README.md#cimat-acceptance-on-november-24-2026). |
 | Read a node-resident CSV and verify a persistent output on CIMAT | Agent verified over SSH and Docker | Hermes reused Rocker R 4.5.2 and ran the same R script against an 819,230-byte CSV already on the node. The agent verified the stored result by reference. A separate SSH audit recomputed all 65,536 rows, and a new MCP session resolved the same reference. [Storage case, trace and record](cases/ssh-r-environment/STORAGE.md). |
 | Recover a large saved R output from a second Hermes session | Agent verified over SSH and Docker | One Hermes session stored a 1,146,924-byte CSV on CIMAT. A separate session verified and downloaded the actual file through MCP. The source, the client file and the independently generated result matched by SHA-256. [Save and fetch traces](cases/ssh-r-environment/STORAGE.md#recover-a-large-output-from-another-hermes-session). |
+| Recover a detached Docker R job after losing its submit acknowledgment | Agent verified on CIMAT over SSH | The trace relay withheld the Docker submit response from Hermes. A second session retried the original UUID and downloaded the result. A separate Docker observer recorded exactly one start, and the recovered CSV hash matched the file on CIMAT and the expected output. [Trace and Docker events](cases/ssh-r-environment/RECOVERY.md). |
 | OLDT worker and artifact contracts | Documented upstream | [OLDT Data Factory](https://github.com/polisplexity/open-local-digital-twin/blob/main/docs/DATA_FACTORY_REMOTE_SERVER_CONFIGURATION.md) documents portable dispatch and artifact flow. |
 | Inventory metadata | Local verification | The registry and generated inventory can be checked with the included validator. |
 | Fixed CIMAT CPU workload | Native passed | [Native receipt](cases/cimat-guanajuato/evidence/native-cpu-20261122.json) records local and remote byte parity and sum 333338333350000. |

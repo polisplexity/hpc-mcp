@@ -1,0 +1,12 @@
+{
+  "version": "polisplexity.hpc.job.v1",
+  "runtime": "python3",
+  "entrypoint": "peak.py",
+  "argv": ["hourly.csv", "peak.json"],
+  "inputs": [
+    {"path": "peak.py", "sha256": "d352f27604f46d372961f57d08f1889bfad3ec433c0e66ff7ba7902266239142"},
+    {"path": "hourly.csv", "sha256": "a0e09c5174186f4578201aca72edf561101112a9e9ac54ec16f7fcb5e7d51424"}
+  ],
+  "outputs": ["peak.json"],
+  "resources": {"cpus": 1, "memory_mib": 128, "wall_time_seconds": 10}
+}

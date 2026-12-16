@@ -1,4 +1,126 @@
-# Install HPC MCP v0.1.0-alpha.3
+# Install Polisplexity HPC MCP
+
+## Local source candidate
+
+Use a trusted Linux workspace with Python 3.10 or later, `venv`, a POSIX
+shell and `sha256sum`. The local acceptance environment is Ubuntu 22.04
+on WSL, x86-64, with CPython 3.10.12. Other Python versions, operating
+systems and cluster configurations need their own checks. The examples
+use temporary directories with private Unix permissions, file locks,
+hard links and executable files. Use a Linux filesystem for temporary
+storage. Set `TMPDIR` to a suitable directory if necessary.
+
+### Verify and extract
+
+From the [v0.1.0-rc.1 release](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1)
+download `polisplexity-hpc-mcp-local.zip`, `SHA256SUMS`, `MANIFEST.sha256`,
+`FILES.json` and `WHEELS.sha256` into a fresh directory. The named
+ZIP contains the exact 141 files used for the CIMAT validation. GitHub's
+automatic source archives have a different layout and checksum. Run the
+following blocks in order in one shell, starting in the download directory.
+
+```sh
+set -eu
+umask 077
+distribution=$(pwd -P)
+echo 'e658e7fbed43abbaac25138420a72c901b717adc27f324d40d81f6e2f3b09167  polisplexity-hpc-mcp-local.zip' | sha256sum --check -
+sha256sum --check SHA256SUMS
+mkdir unpacked
+python3 -m zipfile -e polisplexity-hpc-mcp-local.zip unpacked
+cd unpacked/hpc-mcp
+cmp MANIFEST.sha256 "$distribution/MANIFEST.sha256"
+sha256sum --check MANIFEST.sha256
+```
+
+`FILES.json` lists the source paths, byte counts and SHA-256 digests.
+The archive includes the same source checksums in `MANIFEST.sha256`.
+Preserve line endings, especially for programs and datasets identified
+by the job manifests.
+
+### Prepare Python
+
+The package runs from the extracted root. It contains dependency
+specifications and the [MIT license](LICENSE). Third-party packages
+and virtual environments are excluded. If an existing environment has
+the required dependencies, activate it and proceed to the checks.
+
+For the configuration tested on Linux x86-64, use CPython 3.10. The
+installation guide inside the ZIP predates the clean-install tests.
+The client and the CIMAT node both passed with the same 30 wheels.
+The [requirements](requirements.txt) and [constraints](constraints-linux-py310.txt)
+specify the packages and versions. Create a private virtual environment.
+
+```sh
+python3 -m venv "$distribution/venv"
+. "$distribution/venv/bin/activate"
+WHEELHOUSE="$distribution/wheelhouse"
+```
+
+If you already have the verified wheels in the `wheelhouse` directory
+beside the ZIP, skip the download. Otherwise, on a compatible machine
+with permission to use PyPI, download the binary distributions.
+
+```sh
+mkdir "$WHEELHOUSE"
+python -m pip download --only-binary=:all: --dest "$WHEELHOUSE" \
+  -r requirements.txt -c constraints-linux-py310.txt
+```
+
+Use a directory containing only the listed wheels. Check the file names
+and hashes before installing without a package index. A different platform
+or Python version may select different wheels and needs separate validation.
+
+```sh
+(cd "$WHEELHOUSE" && sha256sum --check "$distribution/WHEELS.sha256")
+python -m pip install --no-index --find-links="$WHEELHOUSE" \
+  -r requirements.txt -c constraints-linux-py310.txt
+```
+
+### Run the checks
+
+From the extracted root, use the active environment to check installed
+dependencies and run the offline suite.
+
+```sh
+python -m pip check
+python -B -m tools.check_offline
+```
+
+A successful report has `passed` set to `true`. The release candidate
+completed 15 checks, including 80 unit tests with no skips. The suite runs actual
+Python jobs, CLI calls and MCP stdio sessions. It also exercises simulated
+Slurm and SSH behavior and replays archived evidence. The
+[peak demand case](cases/portable-python/peak-demand/README.md) shows how
+to run one complete example and interpret its result. The checks do not
+establish external service availability or cluster performance.
+
+Only run trusted programs and data. The job limits do not isolate
+untrusted code. Keep private workspaces, profiles and credentials outside
+the source directory. The [profile table](README.md#choose-a-profile)
+describes supported runtimes and resource limits.
+
+### Rebuild the distribution
+
+To reproduce the exact ZIP, start from the extracted archive or the
+`v0.1.0-rc.1` tag. Documentation on `main` has changed since packaging,
+so rebuilding a later checkout produces a different archive digest.
+From the source root, choose a new destination under an existing parent.
+The following command creates a sibling directory. It refuses to replace
+an existing directory. The [source list](SOURCE_FILES.txt) fixes the
+files included in the ZIP. Timestamps and permissions are normalized.
+
+```sh
+python -B -m tools.package_source ../rebuilt &&
+(cd ../rebuilt && sha256sum --check SHA256SUMS)
+```
+
+If packaging stops before all four files are written and verified,
+discard the incomplete set and build into a new directory.
+
+## Alpha 3 SSH and Hermes pilot
+
+The remaining instructions refer to the historical v0.1.0-alpha.3
+checkout and external resources. They are separate from local acceptance.
 
 The SSH acceptance test starts with node discovery and ends with a verified
 CSV on the client. Use a Linux client with Git, Python 3.10 or later,

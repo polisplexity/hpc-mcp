@@ -7,8 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import NamedTemporaryFile
+from uuid import UUID
 
-from . import client, environment_worker, r_worker, remote_storage, worker
+from . import client, environment_worker, r_worker, remote_storage, ssh_jobs, worker
 
 
 ENV_ROOT = "POLISPLEXITY_HPC_SSH_ENV_ROOT"
@@ -63,14 +64,16 @@ def environment_lock(workspace, name):
 
 def remote_source(action, **payload):
     body = worker.canonical({"action": action, "root": os.getenv(ENV_ROOT), "data_root": os.getenv(DATA_ROOT), **payload})
-    modules = (worker, environment_worker, r_worker, remote_storage)
+    modules = (worker, environment_worker, r_worker, remote_storage, ssh_jobs)
     source = b"\n".join(Path(module.__file__).read_bytes() for module in modules)
     return source + (
         "\ndef storage_factory(path):\n"
         "    if not path:\n        raise ValueError('Configure private SSH data storage')\n"
         "    return RemoteStorage(private_root(path), ARTIFACT_REFERENCE, MAX_REFERENCED_OUTPUT_BYTES)\n"
-        f"environment_dispatch({body!r}, execute, execute_native, "
-        "RRuntime(MAX_FILE_BYTES, MAX_REFERENCED_OUTPUT_BYTES), storage_factory)\n"
+        "runtime = RRuntime(MAX_FILE_BYTES, MAX_REFERENCED_OUTPUT_BYTES)\n"
+        "def jobs_factory(path):\n"
+        "    return SSHJobs(runtime, storage_factory(path), stage_job, job_receipt, atomic_json)\n"
+        f"environment_dispatch({body!r}, execute, execute_native, runtime, storage_factory, jobs_factory)\n"
     ).encode("ascii")
 
 
@@ -97,8 +100,12 @@ def reference_checksum(reference):
 def verify_artifact(reference):
     checksum = reference_checksum(reference)
     result = request("verify_artifact", 30, reference=reference)
-    if result["reference"] != reference or result["sha256"] != checksum or result["verified"] is not True:
+    if (not isinstance(result, dict) or result.get("reference") != reference
+            or result.get("sha256") != checksum or result.get("verified") is not True):
         raise RuntimeError("The worker returned a different artifact")
+    size = result.get("size_bytes")
+    if type(size) is not int or not 0 <= size <= worker.MAX_REFERENCED_OUTPUT_BYTES:
+        raise RuntimeError("The worker returned an invalid artifact size")
     return result
 
 
@@ -139,6 +146,52 @@ def probe(workspace=None):
 def prepare(workspace, name):
     lock = environment_lock(workspace, name)
     return request("prepare", 215 if "r_version" in lock else 120, name=name, lock=lock)
+
+
+def verify_ssh_result(result, job_id):
+    """Reconcile the observation with its nested receipt before returning either."""
+    if not isinstance(result, dict) or result.get("job_id") != job_id:
+        raise RuntimeError("The SSH worker returned a different job")
+    if result.get("state") in ("unknown", "submitted", "active"):
+        if "receipt" in result or "native_exit_code" in result:
+            raise RuntimeError("An unfinished SSH job returned a terminal outcome")
+        return
+    receipt = result.get("receipt")
+    if not isinstance(receipt, dict) or receipt.get("profile") != R_PROFILE:
+        raise RuntimeError("Expected a terminal SSH job receipt")
+    client.verify_outcome(receipt)
+    if (receipt.get("version") != worker.RESULT_VERSION
+            or receipt.get("job_id") != job_id
+            or not all(isinstance(result.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", result[key])
+                       and result[key] == receipt.get(key) for key in ("native_id", "manifest_sha256"))
+            or type(result.get("native_exit_code")) is not int
+            or result["native_exit_code"] != receipt["exit_code"]
+            or result.get("state") != receipt["status"]):
+        raise RuntimeError("The SSH observation and receipt disagree")
+
+
+def ssh_submit(workspace, name, manifest, request_id, expected_environment_id):
+    job_id = str(UUID(request_id))
+    lock = environment_lock(workspace, name)
+    if "r_version" not in lock or not re.fullmatch(r"[a-f0-9]{64}", expected_environment_id):
+        raise ValueError("Use an approved Docker R environment and its prepared ID")
+    job = client.prepare(workspace, manifest, R_PROFILE)
+    result = request("ssh_submit", 50, name=name, job_id=job_id, job=job, lock=lock,
+                     expected_environment_id=expected_environment_id)
+    verify_ssh_result(result, job_id)
+    if (result["environment_id"] != expected_environment_id
+            or result["manifest_sha256"] != client.describe(job)["manifest_sha256"]):
+        raise RuntimeError("The SSH worker returned a different job")
+    if "receipt" in result:
+        client.verify_receipt(result["receipt"], job)
+    return result
+
+
+def ssh_status(request_id):
+    job_id = str(UUID(request_id))
+    result = request("ssh_status", 40, job_id=job_id)
+    verify_ssh_result(result, job_id)
+    return result
 
 
 def run_batch(workspace, name, manifests, expected_environment_id=None):

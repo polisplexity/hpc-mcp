@@ -26,6 +26,25 @@ number of bytes and the verified digest. Scope the directory to the operator
 who configured the MCP server. The MCP result carries the metadata, with the
 file saved on the client host.
 
+## File integrity and local checks
+
+Empty files are valid. The 256 KiB inline limit and the 32 MiB reference
+limit both include the last byte. A node input becomes visible at its job
+path only after its size and digest match the manifest. Staging uses a
+temporary file and a hard link in the destination directory on Linux.
+An existing input at that path stops staging.
+
+The client reuses an existing download only if its size and digest match
+the verified transfer. A mismatch leaves the existing file untouched.
+If the transfer fails, retry with the original reference. The worker checks
+the stored object's size before streaming. The client checks the temporary
+file after transfer, so a faulty sender could consume more than 32 MiB of
+temporary disk space before the client rejects the file.
+
+The [offline file tests](../../tests/test_file_integrity.py) exercise the
+generated storage worker in a local Python subprocess and simulate transfer
+failures. They require neither SSH nor an R installation.
+
 ## Repeat the acceptance case
 
 Use the R case's [SSH and Hermes setup](README.md#reproduce-with-hermes).

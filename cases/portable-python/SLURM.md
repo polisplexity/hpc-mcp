@@ -53,6 +53,19 @@ with that UUID does not enqueue another job. Keep the state directory and
 the scheduler's accounting record available for recovery. An operator
 should reconcile an unknown request before choosing a new UUID.
 
+The runner checks the Slurm profile and the original manifest digest before
+executing the staged program. Recovery checks the same identity, the staged
+input bytes and the receipt before returning outputs. Replacing the package
+and its receipt together with a different manifest raises an error. Preserve
+the job directory for diagnosis if this happens.
+
+If the queue still shows a running job while accounting reports a terminal
+state, status returns `unknown` without a receipt. Query the original UUID
+again once the records agree. The [offline recovery tests](../../tests/test_slurm_recovery.py)
+use temporary files and run the generated Python runner locally. They simulate
+Slurm submission, queue and accounting responses, including a lost reply and
+delayed accounting.
+
 ## Cancel owned work
 
 Call `hpc_slurm_cancel` with the original submission UUID. The tool resolves
@@ -61,12 +74,26 @@ against the native job ID, user, partition and job name before calling
 `scancel`. An unregistered UUID is rejected. The same operation returns
 the observed terminal state when the job has already ended.
 
-After a cancellation request, poll `hpc_slurm_status` until accounting
-reports `native_state: CANCELLED` and the MCP state is `cancelled`.
+The profile saves the allocation ID in `cancel-intent.json` before invoking
+`scancel`. A zero exit code also creates `cancel-ack.json`. If the executable
+is missing or permission to start it is denied, fix the client and retry.
+After a timeout, nonzero exit or interruption with a saved intent, repeated
+calls only query the scheduler. A crash just before dispatch can leave the
+job running. Ask the cluster operator to reconcile an unconfirmed request
+if the job remains active. Keep the state files intact.
+
+Poll `hpc_slurm_status` for the final outcome. A job may finish before
+cancellation takes effect. A confirmed cancellation requires accounting
+to report `native_state: CANCELLED` and the MCP state to be `cancelled`.
 Calls may return an active or unknown state while Slurm reconciles the
 request. A cancelled result records scheduler accounting and can be
 returned after the worker exits without a result receipt.
 [Slurm cancellation](https://slurm.schedmd.com/scancel.html)
+
+The [offline lifecycle tests](../../tests/test_slurm_lifecycle.py) use
+independent clients, Linux file locks and temporary state directories.
+They simulate the controller and interrupt writes on both sides of the
+submission and cancellation boundaries.
 
 See the [Hermes MPI cancellation test](../mpi-copper/CANCELLATION.md) for
 the live agent trace and the independent process audit on CIMAT Docker.

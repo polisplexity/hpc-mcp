@@ -23,6 +23,24 @@ from hpc_mcp.client import JOB_ROOT, SSH_ALIAS
 
 REPO = Path(__file__).resolve().parents[1]
 CASE = REPO / "cases" / "portable-python"
+TOOL_ARGUMENTS = {
+    "hpc_prepare": ({"manifest"}, {"profile"}),
+    "hpc_run": ({"manifest"}, {"profile"}),
+    "hpc_list_recipes": (set(), set()),
+    "hpc_prepare_recipe": ({"recipe", "parameters"}, set()),
+    "hpc_environment_probe": (set(), set()),
+    "hpc_environment_prepare": ({"environment"}, set()),
+    "hpc_environment_run_batch": ({"environment", "manifests"}, {"expected_environment_id"}),
+    "hpc_verify_artifact": ({"reference"}, set()),
+    "hpc_fetch_artifact": ({"reference"}, set()),
+    "hpc_ssh_submit": ({"environment", "manifest", "request_id", "expected_environment_id"}, set()),
+    "hpc_ssh_status": ({"request_id"}, set()),
+    "hpc_slurm_preflight": (set(), set()),
+    "hpc_slurm_submit": ({"manifest", "request_id"}, set()),
+    "hpc_slurm_status": ({"request_id"}, set()),
+    "hpc_slurm_read_json": ({"request_id", "path"}, set()),
+    "hpc_slurm_cancel": ({"request_id"}, set()),
+}
 
 
 def load(path):
@@ -32,6 +50,22 @@ def load(path):
 def check(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def check_tools(tools):
+    advertised = {tool.name: tool.inputSchema for tool in tools}
+    check(len(tools) == len(advertised), "Duplicate MCP tool name")
+    check(advertised.keys() == TOOL_ARGUMENTS.keys(), "Unexpected MCP tools: " +
+          str(sorted(advertised.keys() ^ TOOL_ARGUMENTS.keys())))
+    for name, (required, optional) in TOOL_ARGUMENTS.items():
+        inputs = advertised[name]
+        check(set(inputs.get("required", [])) == required, f"Required arguments changed for {name}")
+        check(set(inputs["properties"]) == required | optional, f"Arguments changed for {name}")
+    for name, profiles in (("hpc_prepare", {"local", "ssh", "ssh-env", "ssh-r", "slurm"}),
+                           ("hpc_run", {"local", "ssh"})):
+        profile = advertised[name]["properties"]["profile"]
+        check(profile["default"] == "local" and set(profile["enum"]) == profiles,
+              f"Execution profiles changed for {name}")
 
 
 def schema(name):
@@ -148,8 +182,9 @@ async def compare(directory, ssh_alias):
     async with stdio_client(config) as (reader, writer):
         async with ClientSession(reader, writer) as session:
             await session.initialize()
-            names = {tool.name for tool in (await session.list_tools()).tools}
-            check({"hpc_prepare", "hpc_run"} <= names, "Missing portable MCP tools")
+            tools = (await session.list_tools()).tools
+            check_tools(tools)
+            report["tools"] = sorted(tool.name for tool in tools)
             for profile in ("local", "ssh") if ssh_alias else ("local",):
                 direct = subprocess.run(
                     [sys.executable, "-m", "hpc_mcp.client", "run", "--root", str(directory),
