@@ -1,6 +1,37 @@
 # HPC MCP master test record
 
-Edition: 2026-11-24.
+## 16 December 2026 · Release candidate v0.1.0-rc.1
+
+[Ten acceptance steps](docs/roadmap.md#acceptance-plan-for-the-candidate)
+· [Machine-readable results](docs/validation/cimat-2026-12-16.json)
+· [Tested source archive](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1)
+
+The two clean Linux installations used the same 141 files and 30 pinned
+wheels. Each final round ran 15 offline checks on both installations,
+including 80 unit tests with no skips, simulations and eight replays.
+The separate live tests used direct MCP clients, synthetic data and one
+CPU per job. Each round started fresh clients and used a new request ID
+for each independent job. Retries kept the original ID.
+
+| Check | Round A | Round B |
+| --- | --- | --- |
+| Python over local and SSH profiles | Four identical 73-byte outputs | Four identical 73-byte outputs |
+| Managed Python | Six DuckDB results, one installation | Six DuckDB results, one installation |
+| R 4.5.2 on Docker | Two 50,190-cent summaries | Two 50,190-cent summaries |
+| Lost reply to a detached R submission | One start, 1,146,924 bytes retrieved | One start, 1,146,924 bytes retrieved |
+| Slurm 26.05.5 in a Docker lab | Five completions, one deliberate failure, one cancellation | Five completions, one deliberate failure, one cancellation |
+| Site-managed Slurm | No jobs submitted | No jobs submitted |
+
+The relay withheld the first successful submission reply while SSH and
+the node stayed available. After container cleanup, the recovered CSV
+matched the independently computed SHA-256
+`1e551cb2446e45841a65fb51a6e7c8788df175cc7ed9422c1e0f4dc5bdb8e4e3`.
+The lab exercise interrupted the MCP server while Slurm stayed up.
+Access to an institutional queue is still [unverified](https://github.com/polisplexity/hpc-mcp/issues/3).
+These runs cover correctness and recovery for the tested profiles.
+They give no estimate of production capacity or resilience to a node outage.
+
+## 24 November 2026 · Earlier pilots
 
 | Scope | Status | Evidence boundary |
 |---|---|---|

@@ -1,8 +1,20 @@
 # Polisplexity HPC MCP
 
-Open project for letting MCP-capable clients inspect compute accounts, prepare
-execution environments and run versioned jobs on high-performance computing
-infrastructure.
+Polisplexity HPC MCP connects Model Context Protocol (MCP) clients to
+high-performance computing resources. Submit a trusted calculation to
+an authorized computer, check its status and verify the files you receive.
+
+**[Release candidate v0.1.0-rc.1](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1)**
+· [Install on Linux](INSTALL.md#local-source-candidate)
+· [Ten-step roadmap](docs/roadmap.md#acceptance-plan-for-the-candidate)
+· [Contribute a test](docs/tasks.md)
+
+On 16 December 2026, two independent rounds on an authorized CIMAT
+computer tested Python over SSH, DuckDB, R in Docker and file retrieval.
+In each round, a client lost the reply to a detached R submission. A new
+client recovered the 65,536-row file. Docker recorded one start per request.
+Slurm ran in an isolated Docker lab. **Site-managed Slurm remains unverified.**
+See the [test record](MASTER_TEST_RECORD.md) for the scope and evidence.
 
 ## Run the local source candidate
 
@@ -116,7 +128,7 @@ python -B -m tools.check_portable_job
 python -B -m unittest discover -s tests -p test_slurm_recovery.py -v
 ```
 
-## Current stage
+## Earlier client and scheduler tests
 
 A portable Python job ran via CLI
 and MCP on a local worker and an authorized CIMAT SSH profile. The

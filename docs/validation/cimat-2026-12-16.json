@@ -1,0 +1,186 @@
+{
+  "release": "v0.1.0-rc.1",
+  "source_commit": "440d48dd7ccc44e6e8a82d93b24836fb770a6530",
+  "date": "2026-12-16",
+  "scope": "Direct MCP clients, synthetic data, one CPU per job on a Linux client and an authorized CIMAT computer. The Slurm scheduler ran in a separate Docker lab.",
+  "package": {
+    "name": "polisplexity-hpc-mcp-local.zip",
+    "sha256": "e658e7fbed43abbaac25138420a72c901b717adc27f324d40d81f6e2f3b09167",
+    "source_files": 141,
+    "historical_files": 30,
+    "manifest_sha256": "0d4b3775b37db411ad32439da78d3ef15a859b28ce18ed4884ff9b5e5cfd73af",
+    "wheel_list_sha256": "9a4e94d6bb30b693e41f68581630253cd96b16a5a73bb7bc73d8a513b43e4a00"
+  },
+  "clean_installations": {
+    "python": "3.10.12",
+    "mcp": "1.30.0",
+    "jsonschema": "4.26.0",
+    "wheels_per_host": 30,
+    "hosts": 2
+  },
+  "offline_per_installation_per_round": {
+    "unit_tests": 80,
+    "skipped": 0,
+    "checks": 15,
+    "historical_replays": 8,
+    "simulated_slurm": true
+  },
+  "live_tests_per_round": {
+    "peak_runs": 4,
+    "duckdb_jobs": 6,
+    "r_summary_jobs": 2,
+    "r_network_diagnostic": 1,
+    "retrieval_jobs": 2,
+    "recovered_r_jobs": 1,
+    "starts_for_recovered_r_job": 1,
+    "lab_allocations": 7,
+    "lab_completed": 5,
+    "lab_intentional_failure": 1,
+    "lab_cancelled": 1,
+    "lab_lost_reply_allocations": 1,
+    "site_managed_submissions": 0
+  },
+  "independent_reference": {
+    "day_kwh": 5437,
+    "peak_kwh": 1116,
+    "start_hour": 17,
+    "end_hour": 20,
+    "duckdb_units": [
+      48941,
+      97973,
+      146921
+    ],
+    "small_revenue_cents": 50190,
+    "rows": 65536,
+    "revenue_cents": 411156480,
+    "csv_bytes": 1146924,
+    "csv_sha256": "1e551cb2446e45841a65fb51a6e7c8788df175cc7ed9422c1e0f4dc5bdb8e4e3"
+  },
+  "site_managed_slurm": {
+    "status": "unverified",
+    "jobs_submitted": 0,
+    "reason": "No documented allocation, approved partition and shared state directory for the assigned profile."
+  },
+  "rounds": [
+    {
+      "round": "A",
+      "elapsed_seconds": 152.262,
+      "offline_seconds": {
+        "client": 7.603,
+        "remote": 11.446
+      },
+      "peak": {
+        "output_sha256": "78260316e161b09ddcba3fc95d48407e7955db511240969fff350a146c5f0439",
+        "bytes": 73
+      },
+      "duckdb": {
+        "version": "1.4.5",
+        "installations": 1,
+        "summaries_sha256": [
+          "cd27f1c707e341133acaa5512f9cd21be62c75e260776631d0a75602e26ed589",
+          "349039ab76ec953bcd8537f4f95dbc1c969f0e698aae20d57a0d6efcff85903f",
+          "1a6f8a7d09af4eaf5702186db4c451738f0e06460c7ab9059728662b5a31435a"
+        ]
+      },
+      "r": {
+        "version": "4.5.2",
+        "summary_sha256": "2cce4b6c66c5d9427cf56560f8edb028635de6ee6d94483da6bcec0005e3d471",
+        "valid_download_preserved": true
+      },
+      "detached_r": {
+        "request_id_sha256": "24292af53daf8d99c99e74566b9065418376fd4b3bde2d79b2622e672b19807b",
+        "reply_withheld": true,
+        "retry_state": "succeeded",
+        "same_identity": true,
+        "conflict_rejected": true,
+        "events": [
+          "create",
+          "start",
+          "die",
+          "destroy"
+        ],
+        "exit_code": 0,
+        "download": {
+          "bytes_match": true,
+          "path": "orders-with-revenue.csv",
+          "sha256": "1e551cb2446e45841a65fb51a6e7c8788df175cc7ed9422c1e0f4dc5bdb8e4e3",
+          "size_bytes": 1146924
+        }
+      },
+      "slurm_docker_lab": {
+        "version": "slurm-wlm 26.05.5",
+        "allocations": 7,
+        "interrupted_before_dispatch": {
+          "allocations": 0,
+          "state": "unknown"
+        },
+        "allocations_after_lost_reply": 1,
+        "allocations_for_shared_request": 1,
+        "intentional_failure_exit": "7:0",
+        "cancellation": "CANCELLED",
+        "container_removed": true,
+        "network_removed": true
+      }
+    },
+    {
+      "round": "B",
+      "elapsed_seconds": 144.086,
+      "offline_seconds": {
+        "client": 10.229,
+        "remote": 12.096
+      },
+      "peak": {
+        "output_sha256": "78260316e161b09ddcba3fc95d48407e7955db511240969fff350a146c5f0439",
+        "bytes": 73
+      },
+      "duckdb": {
+        "version": "1.4.5",
+        "installations": 1,
+        "summaries_sha256": [
+          "cd27f1c707e341133acaa5512f9cd21be62c75e260776631d0a75602e26ed589",
+          "349039ab76ec953bcd8537f4f95dbc1c969f0e698aae20d57a0d6efcff85903f",
+          "1a6f8a7d09af4eaf5702186db4c451738f0e06460c7ab9059728662b5a31435a"
+        ]
+      },
+      "r": {
+        "version": "4.5.2",
+        "summary_sha256": "2cce4b6c66c5d9427cf56560f8edb028635de6ee6d94483da6bcec0005e3d471",
+        "valid_download_preserved": true
+      },
+      "detached_r": {
+        "request_id_sha256": "3937c485e4e17a3053d4738290d3c481904bb678678e835b7945e7b0a17ed980",
+        "reply_withheld": true,
+        "retry_state": "succeeded",
+        "same_identity": true,
+        "conflict_rejected": true,
+        "events": [
+          "create",
+          "start",
+          "die",
+          "destroy"
+        ],
+        "exit_code": 0,
+        "download": {
+          "bytes_match": true,
+          "path": "orders-with-revenue.csv",
+          "sha256": "1e551cb2446e45841a65fb51a6e7c8788df175cc7ed9422c1e0f4dc5bdb8e4e3",
+          "size_bytes": 1146924
+        }
+      },
+      "slurm_docker_lab": {
+        "version": "slurm-wlm 26.05.5",
+        "allocations": 7,
+        "interrupted_before_dispatch": {
+          "allocations": 0,
+          "state": "unknown"
+        },
+        "allocations_after_lost_reply": 1,
+        "allocations_for_shared_request": 1,
+        "intentional_failure_exit": "7:0",
+        "cancellation": "CANCELLED",
+        "container_removed": true,
+        "network_removed": true
+      }
+    }
+  ]
+}
