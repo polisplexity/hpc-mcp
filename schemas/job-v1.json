@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Polisplexity HPC job v1",
+  "description": "A job must fit at least one profile for its runtime. The selected profile and its file and resource checks are applied during preparation.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "runtime", "entrypoint", "argv", "inputs", "outputs", "resources"],
@@ -55,17 +56,34 @@
   "allOf": [
     {
       "if": {"properties": {"runtime": {"const": "rscript"}}},
-      "then": {"properties": {"entrypoint": {"pattern": "\\.R$"}}},
+      "then": {
+        "properties": {
+          "entrypoint": {"pattern": "\\.R$"},
+          "resources": {"$ref": "#/$defs/managedResources"}
+        }
+      },
       "else": {
         "not": {"required": ["output_mode"]},
         "properties": {
           "entrypoint": {"pattern": "\\.py$"},
-          "inputs": {"items": {"not": {"required": ["source"]}}}
+          "inputs": {"items": {"not": {"required": ["source"]}}},
+          "resources": {
+            "anyOf": [
+              {"properties": {"memory_mib": {"maximum": 512}}},
+              {"$ref": "#/$defs/managedResources"}
+            ]
+          }
         }
       }
     }
   ],
   "$defs": {
+    "managedResources": {
+      "properties": {
+        "cpus": {"maximum": 1},
+        "wall_time_seconds": {"maximum": 15}
+      }
+    },
     "path": {
       "type": "string",
       "maxLength": 240,

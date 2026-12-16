@@ -1,4 +1,97 @@
-# Install HPC MCP v0.1.0-alpha.3
+# Install Polisplexity HPC MCP
+
+## Local source candidate
+
+Use a trusted Linux workspace with Python 3.10 or later, `venv`, a POSIX
+shell and `sha256sum`. The local acceptance environment is Ubuntu 22.04
+on WSL, x86-64, with CPython 3.10.12. Other Python versions, operating
+systems and cluster configurations need their own checks. The examples
+use temporary directories with private Unix permissions, file locks,
+hard links and executable files. Use a Linux filesystem for temporary
+storage. Set `TMPDIR` to a suitable directory if necessary.
+
+### Verify and extract
+
+Keep the four distribution files together. Compare the ZIP digest with
+the separately supplied SHA-256 before extraction. From the distribution
+directory, use a new extraction directory and check the source files.
+
+```sh
+sha256sum --check SHA256SUMS &&
+mkdir unpacked &&
+python3 -m zipfile -e polisplexity-hpc-mcp-local.zip unpacked &&
+cd unpacked/hpc-mcp &&
+sha256sum --check MANIFEST.sha256
+```
+
+`FILES.json` lists the source paths, byte counts and SHA-256 digests.
+The archive includes the same source checksums in `MANIFEST.sha256`.
+Preserve line endings, especially for programs and datasets identified
+by the job manifests.
+
+### Prepare Python
+
+The package runs from the extracted root. It contains dependency
+specifications and the [MIT license](LICENSE). Third-party packages
+and virtual environments are excluded. If an existing environment has
+the required dependencies, activate it and proceed to the checks.
+
+For a new environment on Linux x86-64 with Python 3.10, set `WHEELHOUSE`
+to an existing local directory containing the compatible wheels for
+the [requirements](requirements.txt) and their dependencies. The
+[constraints](constraints-linux-py310.txt) record the versions present
+during local validation. These offline installation commands require a
+separately prepared wheel collection. A clean install from those wheels
+has not been tested for this candidate.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --no-index --find-links="$WHEELHOUSE" \
+  -r requirements.txt -c constraints-linux-py310.txt
+```
+
+### Run the checks
+
+From the extracted root, use the active environment to check installed
+dependencies and run the offline suite.
+
+```sh
+python -m pip check
+python -B -m tools.check_offline
+```
+
+A successful report has `passed` set to `true`. The suite runs actual
+Python jobs, CLI calls and MCP stdio sessions. It also exercises simulated
+Slurm and SSH behavior and replays archived evidence. The
+[peak demand case](cases/portable-python/peak-demand/README.md) shows how
+to run one complete example and interpret its result. The checks do not
+establish external service availability or cluster performance.
+
+Only run trusted programs and data. The job limits do not isolate
+untrusted code. Keep private workspaces, profiles and credentials outside
+the source directory. The [profile table](README.md#choose-a-profile)
+describes supported runtimes and resource limits.
+
+### Rebuild the distribution
+
+From the source root, choose a new destination under an existing parent.
+The following command creates a sibling directory. It refuses to replace
+an existing directory. The [source list](SOURCE_FILES.txt) fixes the
+files included in the ZIP. Timestamps and permissions are normalized.
+
+```sh
+python -B -m tools.package_source ../rebuilt &&
+(cd ../rebuilt && sha256sum --check SHA256SUMS)
+```
+
+If packaging stops before all four files are written and verified,
+discard the incomplete set and build into a new directory.
+
+## Alpha 3 SSH and Hermes pilot
+
+The remaining instructions refer to the historical v0.1.0-alpha.3
+checkout and external resources. They are separate from local acceptance.
 
 The SSH acceptance test starts with node discovery and ends with a verified
 CSV on the client. Use a Linux client with Git, Python 3.10 or later,
