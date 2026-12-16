@@ -1,8 +1,18 @@
 # Polisplexity HPC MCP
 
-Open project for letting MCP-capable clients inspect compute accounts, prepare
-execution environments and run versioned jobs on high-performance computing
-infrastructure.
+HPC MCP lets a client send a trusted program and its inputs to an authorized
+computer, check what happened and verify the files it receives. It uses
+the Model Context Protocol (MCP) to connect clients to high-performance
+computing (HPC) resources. The project is in early alpha.
+
+- **[Start with a local calculation](docs/tasks.md).** Compare a Python result
+  with a job receipt on Linux. The first exercise works offline.
+- **[Read the roadmap](docs/roadmap.md).** See what each execution profile
+  supports, the ten acceptance steps and the evidence still needed.
+- **[Review published tests](MASTER_TEST_RECORD.md).** Inspect the earlier
+  pilots, their inputs and the limits of the results.
+
+## Run an integration pilot
 
 Use the [alpha installation and Hermes acceptance test](INSTALL.md) to
 inspect an authorized SSH node, run R and retrieve the verified output from
