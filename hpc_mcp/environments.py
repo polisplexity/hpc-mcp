@@ -100,8 +100,12 @@ def reference_checksum(reference):
 def verify_artifact(reference):
     checksum = reference_checksum(reference)
     result = request("verify_artifact", 30, reference=reference)
-    if result["reference"] != reference or result["sha256"] != checksum or result["verified"] is not True:
+    if (not isinstance(result, dict) or result.get("reference") != reference
+            or result.get("sha256") != checksum or result.get("verified") is not True):
         raise RuntimeError("The worker returned a different artifact")
+    size = result.get("size_bytes")
+    if type(size) is not int or not 0 <= size <= worker.MAX_REFERENCED_OUTPUT_BYTES:
+        raise RuntimeError("The worker returned an invalid artifact size")
     return result
 
 
@@ -144,6 +148,28 @@ def prepare(workspace, name):
     return request("prepare", 215 if "r_version" in lock else 120, name=name, lock=lock)
 
 
+def verify_ssh_result(result, job_id):
+    """Reconcile the observation with its nested receipt before returning either."""
+    if not isinstance(result, dict) or result.get("job_id") != job_id:
+        raise RuntimeError("The SSH worker returned a different job")
+    if result.get("state") in ("unknown", "submitted", "active"):
+        if "receipt" in result or "native_exit_code" in result:
+            raise RuntimeError("An unfinished SSH job returned a terminal outcome")
+        return
+    receipt = result.get("receipt")
+    if not isinstance(receipt, dict) or receipt.get("profile") != R_PROFILE:
+        raise RuntimeError("Expected a terminal SSH job receipt")
+    client.verify_outcome(receipt)
+    if (receipt.get("version") != worker.RESULT_VERSION
+            or receipt.get("job_id") != job_id
+            or not all(isinstance(result.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", result[key])
+                       and result[key] == receipt.get(key) for key in ("native_id", "manifest_sha256"))
+            or type(result.get("native_exit_code")) is not int
+            or result["native_exit_code"] != receipt["exit_code"]
+            or result.get("state") != receipt["status"]):
+        raise RuntimeError("The SSH observation and receipt disagree")
+
+
 def ssh_submit(workspace, name, manifest, request_id, expected_environment_id):
     job_id = str(UUID(request_id))
     lock = environment_lock(workspace, name)
@@ -152,7 +178,8 @@ def ssh_submit(workspace, name, manifest, request_id, expected_environment_id):
     job = client.prepare(workspace, manifest, R_PROFILE)
     result = request("ssh_submit", 50, name=name, job_id=job_id, job=job, lock=lock,
                      expected_environment_id=expected_environment_id)
-    if (result["job_id"] != job_id or result["environment_id"] != expected_environment_id
+    verify_ssh_result(result, job_id)
+    if (result["environment_id"] != expected_environment_id
             or result["manifest_sha256"] != client.describe(job)["manifest_sha256"]):
         raise RuntimeError("The SSH worker returned a different job")
     if "receipt" in result:
@@ -163,8 +190,7 @@ def ssh_submit(workspace, name, manifest, request_id, expected_environment_id):
 def ssh_status(request_id):
     job_id = str(UUID(request_id))
     result = request("ssh_status", 40, job_id=job_id)
-    if result["job_id"] != job_id:
-        raise RuntimeError("The SSH worker returned a different job")
+    verify_ssh_result(result, job_id)
     return result
 
 

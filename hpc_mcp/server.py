@@ -31,13 +31,13 @@ def prepare_from_workspace(manifest: str, profile: str):
 
 @server.tool()
 def hpc_prepare(manifest: str, profile: Profile = "local") -> dict[str, Any]:
-    """Validate a manifest under the configured workspace and report its identity and limits."""
+    """Check a workspace job against the selected profile and report its identity, requested resources and outputs."""
     return describe(prepare_from_workspace(manifest, profile))
 
 
 @server.tool()
 def hpc_run(manifest: str, profile: DirectProfile = "local") -> dict[str, Any]:
-    """Execute a trusted workspace job synchronously and return its receipt and artifact bytes."""
+    """Run trusted Python on local or ssh. Check receipt status for succeeded, missing_outputs, failed or timed_out."""
     return run(prepare_from_workspace(manifest, profile), os.getenv(SSH_ALIAS))
 
 
@@ -87,7 +87,7 @@ def hpc_fetch_artifact(reference: str) -> dict[str, Any]:
 
 @server.tool()
 def hpc_ssh_submit(environment: str, manifest: str, request_id: str, expected_environment_id: str) -> dict[str, Any]:
-    """Start a detached Docker R job. Repeat the same request UUID and job to reconcile a lost response."""
+    """Start a detached Docker R job with referenced outputs. Reuse the same UUID and job after a lost response."""
     return environments.ssh_submit(workspace(), environment, manifest, request_id, expected_environment_id)
 
 
@@ -112,7 +112,7 @@ def hpc_slurm_submit(manifest: str, request_id: str) -> dict[str, Any]:
 
 @server.tool()
 def hpc_slurm_status(request_id: str) -> dict[str, Any]:
-    """Find a submitted job by its request UUID and return verified results when available."""
+    """Poll the original UUID. A cancelled job can lack a receipt. For unknown, keep the UUID and query again."""
     return SlurmProfile.configured().status(request_id)
 
 

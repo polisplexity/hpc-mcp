@@ -25,6 +25,7 @@ TERMINAL = {
 }
 RUNNER_TAIL = b"""
 package = json.loads(Path("package.json").read_bytes())
+verify_slurm_intent(package, json.loads(Path("intent.json").read_bytes()))
 job_id = Path.cwd().name
 receipt = execute(package["manifest"], package["files"], "slurm", job_id)
 with open("receipt.tmp", "wb") as stream:
@@ -171,7 +172,8 @@ class SlurmProfile:
             snapshot = self.status(job_id)
             if snapshot["state"] != "active" or snapshot["native_state"] == "COMPLETING":
                 return snapshot
-            if (directory / "cancel-ack.json").is_file():
+            cancel_intent = directory / "cancel-intent.json"
+            if cancel_intent.is_file() or (directory / "cancel-ack.json").is_file():
                 return snapshot
             native_id = snapshot["native_id"]
             if not re.fullmatch(r"[1-9][0-9]*", native_id):
@@ -181,12 +183,19 @@ class SlurmProfile:
             queued = observed(["squeue", "--noheader", *identity, "--format=%i|%j"])
             if queued != [[native_id, job_name]]:
                 return self.status(job_id)
+            # A lost response or a crash before saving the ack must not send
+            # a second cancellation while the controller still shows RUNNING.
+            atomic_json(cancel_intent, {"native_id": native_id})
             try:
                 reply = native(["scancel", "--ctld", "--quiet", *identity, native_id])
             except subprocess.TimeoutExpired:
                 return self.status(job_id)
-            except OSError:
+            except (FileNotFoundError, PermissionError):
+                # The client could not start, so a later attempt is safe.
+                cancel_intent.unlink()
                 raise RuntimeError("Slurm cancellation client is unavailable") from None
+            except OSError:
+                raise RuntimeError("Slurm cancellation could not be confirmed") from None
             if reply.returncode == 0:
                 atomic_json(directory / "cancel-ack.json", {"native_id": native_id})
             latest = self.status(job_id)
@@ -209,28 +218,46 @@ class SlurmProfile:
             f"--starttime={intent['search_start']}",
             "--format=JobIDRaw,JobName%80,State%40,ExitCode,Submit,Start,End,ElapsedRaw",
         ])
-        ack_path = directory / "ack.json"
-        native_id = read_json(ack_path)["native_id"] if ack_path.is_file() else None
-        queued = {row[0]: row[2] for row in queue or [] if len(row) == 3 and row[1] == job_name}
-        accounted = {row[0]: row[2:] for row in accounting or [] if len(row) == 8 and row[1] == job_name}
-        ids = set(queued) | set(accounted)
-        if native_id:
-            ids.add(native_id)
+        # Keep contradictory observations even when they have the same native ID.
+        queued = {tuple(row) for row in queue or [] if len(row) == 3 and row[1] == job_name}
+        accounted = {tuple(row) for row in accounting or [] if len(row) == 8 and row[1] == job_name}
+        ids = {row[0] for row in queued | accounted}
         snapshot = {
             "job_id": job_id,
             "state": "unknown",
-            "native_id": native_id,
+            "native_id": None,
             "sources": {"squeue": queue is not None, "sacct": accounting is not None},
         }
-        if len(ids) != 1:
+        for filename in ("ack.json", "cancel-intent.json", "cancel-ack.json"):
+            try:
+                record = read_json(directory / filename)
+            except FileNotFoundError:
+                continue
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                return snapshot
+            native_id = record.get("native_id") if isinstance(record, dict) else None
+            if not isinstance(native_id, str) or not re.fullmatch(r"[1-9][0-9]*", native_id):
+                return snapshot
+            if snapshot["native_id"] not in (None, native_id):
+                return snapshot
+            snapshot["native_id"] = native_id
+            ids.add(native_id)
+        if len(ids) != 1 or len(queued) > 1 or len(accounted) > 1:
             return snapshot
-        snapshot["native_id"] = native_id = next(iter(ids))
-        if native_id in queued:
-            return {**snapshot, "state": "active", "native_state": queued[native_id]}
-        if native_id not in accounted:
+        native_id, = ids
+        if not re.fullmatch(r"[1-9][0-9]*", native_id):
             return snapshot
-        state, exit_code, submitted, started, ended, duration = accounted[native_id]
-        state = state.split(" ", 1)[0].rstrip("+")
+        snapshot["native_id"] = native_id
+        record = next(iter(accounted), None)
+        state = record[2].split(" ", 1)[0].rstrip("+") if record else None
+        if queued:
+            queue_state = next(iter(queued))[2]
+            if queue_state in TERMINAL or state in TERMINAL:
+                return snapshot
+            return {**snapshot, "state": "active", "native_state": queue_state}
+        if not record or not state:
+            return snapshot
+        exit_code, submitted, started, ended, duration = record[3:]
         snapshot.update(native_state=state, native_exit_code=exit_code, timing={
             "submitted": submitted, "started": started, "ended": ended,
             "elapsed_seconds": int(duration) if duration.isdigit() else None,
@@ -239,11 +266,23 @@ class SlurmProfile:
             return {**snapshot, "state": "active"}
         if state == "CANCELLED":
             return {**snapshot, "state": "cancelled"}
+        if state == "COMPLETED" and exit_code != "0:0":
+            return snapshot
         receipt_path = directory / "receipt.json"
         if not receipt_path.is_file():
             return {**snapshot, "state": "failed" if state != "COMPLETED" else "unknown"}
-        receipt = read_json(receipt_path)
-        verify_receipt(receipt, read_json(directory / "package.json"))
+        try:
+            package = read_json(directory / "package.json")
+            receipt = read_json(receipt_path)
+        except FileNotFoundError:
+            return snapshot
+        worker.verify_slurm_intent(package, intent)
+        manifest = package["manifest"]
+        worker.validate_manifest(manifest, "slurm")
+        worker.require_keys(package["files"], {item["path"] for item in manifest["inputs"]})
+        for item in manifest["inputs"]:
+            worker.checked_inline_input(item, package["files"])
+        verify_receipt(receipt, package)
         code = receipt["exit_code"]
         expected_exit = code if code >= 0 else 128 - code
         if receipt["job_id"] != job_id or receipt["native_id"] != native_id or exit_code != f"{expected_exit}:0":

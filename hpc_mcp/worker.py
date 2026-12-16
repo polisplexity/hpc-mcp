@@ -176,6 +176,22 @@ def execute_native(command, root, limits, stdout, stderr, *, file_limit=MAX_FILE
     return process.returncode, timed_out, str(process.pid)
 
 
+def verify_slurm_intent(package, intent):
+    """Bind the staged manifest to the request before execution and on recovery."""
+    if package["profile"] != "slurm":
+        raise ValueError("The staged job requires the Slurm profile")
+    if digest(canonical(package["manifest"])) != intent["manifest_sha256"]:
+        raise ValueError("The staged manifest differs from the original Slurm request")
+
+
+def checked_inline_input(item, files):
+    name = item["path"]
+    data = base64.b64decode(files[name], validate=True)
+    if len(data) > MAX_FILE_BYTES or digest(data) != item["sha256"]:
+        raise ValueError(f"Input digest or size mismatch: {name}")
+    return data
+
+
 def stage_job(root, manifest, files, stage_input=None, *, profile=None):
     if profile is not None:
         validate_manifest(manifest, profile)
@@ -189,10 +205,7 @@ def stage_job(root, manifest, files, stage_input=None, *, profile=None):
                 raise ValueError("This job requires configured SSH data storage")
             stage_input(item, target)
             continue
-        data = base64.b64decode(files[name], validate=True)
-        if len(data) > MAX_FILE_BYTES or digest(data) != item["sha256"]:
-            raise ValueError(f"Input digest or size mismatch: {name}")
-        target.write_bytes(data)
+        target.write_bytes(checked_inline_input(item, files))
 
 
 def job_receipt(root, manifest, profile, job_id, native_id, runtime_version, started_at, finished_at,

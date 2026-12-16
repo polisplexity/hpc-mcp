@@ -49,12 +49,24 @@ def describe(package):
     }
 
 
+def verify_outcome(receipt):
+    code = receipt.get("exit_code")
+    missing = receipt.get("unavailable_outputs")
+    if type(code) is not int or not isinstance(missing, list):
+        raise RuntimeError("Invalid worker exit code or unavailable outputs")
+    # A timeout takes precedence even if the process exits while being stopped.
+    expected = "failed" if code else "missing_outputs" if missing else "succeeded"
+    if receipt.get("status") not in ("timed_out", expected):
+        raise RuntimeError("Worker status contradicts exit code or unavailable outputs")
+
+
 def verify_receipt(receipt, package):
     prepared = describe(package)
     if receipt["version"] != worker.RESULT_VERSION or any(
         receipt[field] != prepared[field] for field in ("manifest_sha256", "resources", "profile")
     ):
         raise RuntimeError("Worker receipt does not identify the prepared job")
+    verify_outcome(receipt)
     available = [item["path"] for item in receipt["artifacts"]]
     available += receipt["unavailable_outputs"]
     if sorted(available) != sorted(prepared["outputs"]):
@@ -73,8 +85,11 @@ def verify_receipt(receipt, package):
     for item in inline + list(receipt["logs"].values()):
         if item is None:
             continue
+        size = item.get("size_bytes") if isinstance(item, dict) else None
+        if type(size) is not int or not 0 <= size <= worker.MAX_FILE_BYTES:
+            raise RuntimeError("Worker receipt contains an invalid inline file size")
         data = base64.b64decode(item["base64"], validate=True)
-        if len(data) != item["size_bytes"] or worker.digest(data) != item["sha256"]:
+        if len(data) != size or worker.digest(data) != item["sha256"]:
             raise RuntimeError("Worker receipt contains an invalid artifact or log digest")
 
 

@@ -69,12 +69,15 @@ class RemoteStorage:
             with open_storage_file(self.root, Path("datasets") / item["source"]) as (source, initial_size):
                 if initial_size != expected_size:
                     raise ValueError("Node input size differs from the manifest")
-                with destination.open("xb") as target:
+                with NamedTemporaryFile(dir=destination.parent, prefix=".input-") as target:
                     size, checksum = hash_stream(source, expected_size, target)
+                    if size != expected_size or checksum != item["sha256"]:
+                        raise ValueError("Node input size or digest differs from the manifest")
+                    # Expose only complete verified bytes, without replacing an existing input.
+                    target.flush()
+                    os.link(target.name, destination)
         except OSError:
             raise ValueError("The declared node input could not be read or staged") from None
-        if size != expected_size or checksum != item["sha256"]:
-            raise ValueError("Node input size or digest differs from the manifest")
 
     def store(self, job_root, name):
         with ExitStack() as stack:

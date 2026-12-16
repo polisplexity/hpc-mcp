@@ -9,6 +9,11 @@ import shutil
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
+# The standalone SSH script already contains worker.py in the same namespace.
+if __package__:
+    from .remote_storage import hash_stream, open_storage_file
+    from .worker import RESULT_VERSION, canonical, digest, require_keys, validate_manifest
+
 
 REQUEST_LABEL = "org.polisplexity.hpc.request"
 SCOPE_LABEL = "org.polisplexity.hpc.scope"
@@ -16,6 +21,10 @@ SCOPE_LABEL = "org.polisplexity.hpc.scope"
 
 def read_record(path):
     return json.loads(path.read_bytes())
+
+
+def valid_container_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
 
 
 def job_directory(parent, name):
@@ -50,7 +59,7 @@ class SSHJobs:
         except ValueError:
             return None
         labels = container["Config"]["Labels"]
-        if (not re.fullmatch(r"[a-f0-9]{64}", container["Id"])
+        if (not valid_container_id(container["Id"])
                 or (native_id and container["Id"] != native_id)
                 or container["Name"] != "/" + self.name(job_id)
                 or container["Image"] != intent["image_id"]
@@ -59,31 +68,119 @@ class SSHJobs:
             return None
         return container
 
-    def cleanup(self, directory, result):
+    def cleanup(self, directory, intent, result, acknowledged):
         work = directory / "work"
         if not work.exists() or work.is_symlink():
             return
+        native_id = result["native_id"]
         try:
             existing = self.runtime.docker_output("container", "ls", "--all", "--no-trunc", "--quiet",
-                                                  "--filter", "id=" + result["native_id"])
+                                                  "--filter", "id=" + native_id)
+        except (OSError, ValueError):
+            if not acknowledged:
+                raise ValueError("Unable to confirm the original SSH container") from None
+            return
+        # A saved result alone cannot authorize removing a container or its files.
+        if existing:
+            observed = self.inspect(directory.name, intent, native_id)
+            if (existing != native_id or observed is None or observed["State"]["Running"]
+                    or observed["State"]["Status"] != "exited"
+                    or observed["State"]["ExitCode"] != result["native_exit_code"]):
+                raise ValueError("Docker state differs from the recorded SSH job")
+        elif not acknowledged:
+            raise ValueError("The SSH job has no confirmed container identity")
+        # Keep the verified result identity after removing the comparison files.
+        binding = directory / "result-checksum.json"
+        if not binding.is_file():
+            self.persist(binding, {"sha256": digest(canonical(result))})
+        try:
             if existing:
-                if existing != result["native_id"]:
-                    return
-                self.runtime.docker_output("container", "rm", result["native_id"])
+                self.runtime.docker_output("container", "rm", native_id)
             shutil.rmtree(work)
         except (OSError, ValueError):
             # A later status call can retry cleanup after the durable receipt is read.
             pass
 
+    def verify_terminal(self, directory, intent, native_id, result):
+        """Check both fresh and saved receipts before discarding the job's working files."""
+        job_id = directory.name
+        receipt = result["receipt"]
+        manifest = intent["manifest"]
+        expected = self.snapshot(job_id, intent, native_id, receipt["status"])
+        if (not valid_container_id(native_id)
+                or any(result[key] != value for key, value in expected.items())
+                or result["native_state"] != "exited"
+                or receipt["version"] != RESULT_VERSION or receipt["profile"] != "ssh-r"
+                or receipt["runtime_version"] != intent["r_version"]
+                or receipt["resources"] != manifest["resources"]
+                or any(receipt[key] != expected[key] for key in ("job_id", "native_id", "manifest_sha256"))):
+            raise ValueError("The SSH result does not match the recorded job")
+
+        code = result["native_exit_code"]
+        missing = receipt["unavailable_outputs"]
+        items = receipt["artifacts"]
+        if (type(code) is not int or type(receipt["exit_code"]) is not int or code != receipt["exit_code"]
+                or not isinstance(items, list) or not isinstance(missing, list)):
+            raise ValueError("The SSH receipt has invalid output or exit fields")
+        status = "failed" if code else "missing_outputs" if missing else "succeeded"
+        if (receipt["status"] != status or (code and items)
+                or sorted([item["path"] for item in items] + missing) != sorted(manifest["outputs"])):
+            raise ValueError("The SSH result has inconsistent exit status or outputs")
+        for item in items:
+            require_keys(item, {"path", "reference", "sha256", "size_bytes"})
+            if not isinstance(item["reference"], str):
+                raise ValueError("Invalid SSH artifact reference")
+            verified = self.storage.verify(item["reference"])
+            if (type(item["size_bytes"]) is not int or item["size_bytes"] != verified["size_bytes"]
+                    or item["sha256"] != verified["sha256"]):
+                raise ValueError("The stored SSH artifact differs from the receipt")
+
+        binding = directory / "result-checksum.json"
+        if binding.is_file():
+            if read_record(binding) != {"sha256": digest(canonical(result))}:
+                raise ValueError("The SSH result changed after verification")
+            return
+        if code == 0:
+            for name in missing:
+                try:
+                    with open_storage_file(directory / "work", Path(name)) as (_, size):
+                        available = size <= self.storage.output_limit
+                except (OSError, ValueError):
+                    # The same unreadable or non-regular files are excluded by storage.store.
+                    continue
+                if available:
+                    raise ValueError("An available SSH output was reported missing")
+        # A different valid object can have a consistent reference, size and digest.
+        # Compare with the named job output before trusting that triple.
+        for item in items:
+            expected = (item["size_bytes"], item["sha256"])
+            try:
+                with open_storage_file(directory / "work", Path(item["path"])) as (stream, size):
+                    if size != expected[0] or hash_stream(stream, size) != expected:
+                        raise ValueError("The SSH artifact differs from the original job output")
+            except OSError:
+                raise ValueError("Cannot verify the SSH result without its checksum or original output") from None
+
     def observe(self, directory, intent):
         job_id = directory.name
+        manifest = intent["manifest"]
+        validate_manifest(manifest, "ssh-r")
+        if manifest.get("output_mode") != "reference" or digest(canonical(manifest)) != intent["manifest_sha256"]:
+            raise ValueError("The SSH job manifest differs from its recorded identity")
+        ack = directory / "container.json"
+        native_id = None
+        if ack.is_file():
+            recorded = read_record(ack)
+            require_keys(recorded, {"native_id"})
+            native_id = recorded["native_id"]
+            if not valid_container_id(native_id):
+                raise ValueError("Invalid recorded SSH container identity")
         result_path = directory / "result.json"
         if result_path.is_file():
             result = read_record(result_path)
-            self.cleanup(directory, result)
+            self.verify_terminal(directory, intent, native_id or result["native_id"], result)
+            self.cleanup(directory, intent, result, native_id is not None)
             return result
-        ack = directory / "container.json"
-        native_id = read_record(ack)["native_id"] if ack.is_file() else None
         result = self.snapshot(job_id, intent, native_id)
         observed = self.inspect(job_id, intent, native_id)
         if observed is None:
@@ -100,8 +197,9 @@ class SSHJobs:
             state["StartedAt"], state["FinishedAt"], exit_code, False, self.storage.store,
         )
         result.update(state=receipt["status"], native_exit_code=exit_code, receipt=receipt)
+        self.verify_terminal(directory, intent, observed["Id"], result)
         self.persist(result_path, result)
-        self.cleanup(directory, result)
+        self.cleanup(directory, intent, result, native_id is not None)
         return result
 
     def status(self, job_id):
@@ -116,8 +214,7 @@ class SSHJobs:
         if job["profile"] != "ssh-r" or manifest.get("output_mode") != "reference":
             raise ValueError("Detached SSH jobs require managed R with referenced outputs")
         identity = {
-            "manifest_sha256": sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":"),
-                                                 ensure_ascii=True).encode()).hexdigest(),
+            "manifest_sha256": digest(canonical(manifest)),
             "name": body["name"],
             "environment_id": body["expected_environment_id"],
         }

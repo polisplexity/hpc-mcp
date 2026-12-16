@@ -14,6 +14,32 @@ and removes the finished container after persisting the receipt. An intent
 without confirmed execution reports `unknown` and remains available for
 reconciliation. [Docker container state](https://docs.docker.com/reference/cli/docker/inspect)
 
+When reading a saved result, the worker compares it with the recorded
+request, manifest, environment and available container ID. It checks every
+declared output and rehashes referenced objects in storage. If the container
+still exists during cleanup, Docker must confirm its identity and exit code.
+A mismatch stops cleanup and leaves remaining job files available for
+diagnosis. Recovery requires keeping the referenced objects in the same
+storage profile.
+
+Before cleanup, the worker compares each referenced object with the original
+file at its declared job path. After a zero exit it also checks that a file
+reported as unavailable cannot be read within the profile's size limit.
+It saves the SHA-256 of the verified result
+in `result-checksum.json` before removing the container or working files.
+Subsequent reads check this digest and rehash the stored objects. Keep the
+private state directory intact. This detects a changed result under trusted
+storage and does not authenticate a directory rewritten by another party.
+
+An earlier job with referenced outputs and neither this checksum nor its
+original files cannot be verified by the new worker. Preserve that job's
+records for operator review. A retry with the same UUID cannot recreate the
+missing evidence.
+
+The [offline recovery tests](../../tests/test_ssh_saved.py) exercise these
+checks with temporary local storage and a simulated Docker runtime. The CIMAT
+run below documents the earlier recovery path.
+
 The detached route supports the approved Docker R runtime and referenced
 outputs. It uses the existing job CPU, memory and file limits. The image
 provides GNU `timeout` for the requested wall time. The original request
