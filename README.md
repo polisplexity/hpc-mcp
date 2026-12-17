@@ -6,8 +6,14 @@ an authorized computer, check its status and verify the files you receive.
 
 **[Release candidate v0.1.0-rc.1](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1)**
 · [Install on Linux](INSTALL.md#local-source-candidate)
-· [Ten-step roadmap](docs/roadmap.md#acceptance-plan-for-the-candidate)
+· [Road to 1.0](docs/road-to-1.0.md)
 · [Contribute a test](docs/tasks.md)
+
+Follow the [engineering work](https://github.com/polisplexity/hpc-mcp/issues/22)
+and [open project work](https://github.com/polisplexity/hpc-mcp/issues/23)
+in the [1.0 milestone](https://github.com/polisplexity/hpc-mcp/milestone/1).
+The [ten RC1 acceptance steps](docs/roadmap.md#acceptance-plan-for-the-candidate)
+record the starting point for both.
 
 On 16 December 2026, two independent rounds on an authorized CIMAT
 computer tested Python over SSH, DuckDB, R in Docker and file retrieval.

@@ -1,5 +1,9 @@
 # HPC MCP roadmap
 
+**[Road to 1.0](road-to-1.0.md)** · [Two public checklists](https://github.com/polisplexity/hpc-mcp/milestone/1)
+
+The seven stages for 1.0 build on the ten RC1 acceptance steps recorded below.
+
 [Install the candidate](../INSTALL.md#local-source-candidate) · [Try a local task](tasks.md) · [Test record](../MASTER_TEST_RECORD.md) · [Contribution guide](../CONTRIBUTING.md)
 
 Can a researcher submit a calculation, close the client and retrieve the
