@@ -93,6 +93,7 @@ constraints-linux-py310.txt
 docs/INVENTORY.md
 docs/research/first-dependency-review.md
 docs/rfc/0001-hpc-job-contract.md
+docs/road-to-1.0.md
 docs/roadmap.md
 docs/tasks.md
 docs/validation/cimat-2026-12-16.json

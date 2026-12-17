@@ -3,7 +3,8 @@
 Can you verify the exact file a computation produced? Start by comparing a
 native Python run with a local HPC MCP receipt. A receipt records the job,
 its exit status and the files it returned. You can do this exercise offline
-with Python alone. See the [roadmap](roadmap.md) for the wider plan.
+with Python alone. See the [road to 1.0](road-to-1.0.md) for current work
+and the [RC1 roadmap](roadmap.md) for the earlier acceptance steps.
 
 For a reproducible baseline, use the [v0.1.0-rc.1 release](https://github.com/polisplexity/hpc-mcp/releases/tag/v0.1.0-rc.1).
 The [master test record](../MASTER_TEST_RECORD.md) distinguishes the December
